@@ -7,6 +7,7 @@
   "kb_mode": true,
   "live_cockpit_sync": true,
   "cockpit_url": "http://127.0.0.1:8765",
+  "ui_lang": "en",
   "reply_lang": "auto",
   "mask_pii_enabled": true,
   "disable_ctrl_tap_in_kb": true

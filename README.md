@@ -13,7 +13,7 @@ A lightweight Windows desktop AI support HUD built with **Python**, **PyQt6**, a
 - **Modern Dark HUD + Multi-Chat Tabs (`ui_overlay.py`)**:
   - Sleek dark slate & sky-blue PyQt6 interface aligned with Cockpit Studio.
   - Parallel **`Chat 1 / Chat 2 / +`** tabs with isolated multi-turn dialogue memory so Gemini continues long chats naturally without repeating greetings.
-  - Quick **`Reply: Auto / EN / UA`** language cycler right in the header + **`Copy 1` / `Copy 2`** clean plain-text reply buttons.
+  - **Full EN / UA Interface Switcher** right in the HUD header (plus Settings & Tray localization) and an independent **`Reply: Auto / EN / UA`** customer reply language cycler + **`Copy 1` / `Copy 2`** clean plain-text buttons.
 - **Gemini 3 / 4 Multimodal Streaming (`gemini_client.py`)**: Supports `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.1-pro-preview`, `gemini-4-hydrogen/neon/carbon`, or any custom model ID, streaming off the UI thread (`QThread`).
 - **Local PII Redaction (`pii_masker.py`)**: Automatically masks sensitive data on-device via regex before any API call — covering emails, payment cards, phone numbers, IPv4 addresses, and crypto wallets/TxIDs.
 - **Capture-Excluded Overlay (`stealth.py`)**: Uses Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` so the HUD stays invisible in screen shares and recordings (OBS, Teams, Meet, Zoom).

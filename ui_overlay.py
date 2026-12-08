@@ -31,6 +31,7 @@ from config import (
     send_escalation_to_cockpit,
 )
 from gemini_client import GeminiWorker
+from i18n import tr
 from pii_masker import mask_pii
 from stealth import apply_stealth
 from ui_settings import SettingsDialog
@@ -205,8 +206,11 @@ class OverlayWindow(QWidget):
 
         self._build_ui()
         self._apply_styles()
-        self._sync_lang_btn_label()
+        self._apply_translations()
         self._show_welcome()
+
+    def _t(self, key: str, **kwargs) -> str:
+        return tr(self.config.ui_lang, key, **kwargs)
 
     def showEvent(self, event) -> None:  # type: ignore[override]
         super().showEvent(event)
@@ -220,13 +224,13 @@ class OverlayWindow(QWidget):
         self._stealth_active = apply_stealth(self, self.config.stealth_enabled)
         self._region_selector._stealth_enabled = self.config.stealth_enabled
         if self.config.stealth_enabled and self._stealth_active:
-            self.stealth_badge.setText("● Hidden from share")
+            self.stealth_badge.setText(self._t("stealth_hidden"))
             self.stealth_badge.setStyleSheet("color: #34d399; font-size: 10.5px; font-weight: 700;")
         elif not self.config.stealth_enabled:
-            self.stealth_badge.setText("● Share-visible")
+            self.stealth_badge.setText(self._t("stealth_visible"))
             self.stealth_badge.setStyleSheet("color: #fbbf24; font-size: 10.5px; font-weight: 700;")
         else:
-            self.stealth_badge.setText("● Stealth unavailable")
+            self.stealth_badge.setText(self._t("stealth_unavail"))
             self.stealth_badge.setStyleSheet("color: #fb7185; font-size: 10.5px; font-weight: 700;")
 
     def _build_ui(self) -> None:
@@ -264,28 +268,29 @@ class OverlayWindow(QWidget):
         header_layout.addLayout(title_col)
         header_layout.addStretch()
 
-        self.btn_lang = QPushButton("Lang: Auto")
+        self.btn_ui_lang = QPushButton("UA")
+        self.btn_ui_lang.setObjectName("pillBtn")
+        self.btn_ui_lang.setFixedWidth(34)
+        self.btn_ui_lang.clicked.connect(self._toggle_ui_lang)
+
+        self.btn_lang = QPushButton("Reply: Auto")
         self.btn_lang.setObjectName("pillBtn")
-        self.btn_lang.setToolTip("Cycle customer reply language: Auto → EN → UA")
         self.btn_lang.clicked.connect(self._cycle_reply_lang)
 
         self.btn_settings = QPushButton("⚙")
         self.btn_settings.setFixedSize(28, 26)
-        self.btn_settings.setToolTip("Settings (API Key, Gemini 3/4 Model, Cockpit Tandem)")
         self.btn_settings.clicked.connect(self.open_settings)
 
         self.btn_hide = QPushButton("—")
         self.btn_hide.setFixedSize(28, 26)
-        self.btn_hide.setToolTip("Hide to tray (Ctrl+Shift+H)")
         self.btn_hide.clicked.connect(self.hide)
 
         self.btn_close = QPushButton("×")
         self.btn_close.setObjectName("closeBtn")
         self.btn_close.setFixedSize(28, 26)
-        self.btn_close.setToolTip("Quit AI Screen Copilot")
         self.btn_close.clicked.connect(self._on_quit_clicked)
 
-        for btn in (self.btn_lang, self.btn_settings, self.btn_hide, self.btn_close):
+        for btn in (self.btn_ui_lang, self.btn_lang, self.btn_settings, self.btn_hide, self.btn_close):
             header_layout.addWidget(btn)
         layout.addWidget(header)
 
@@ -399,8 +404,8 @@ class OverlayWindow(QWidget):
 
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(0, 0, 0, 0)
-        op_lbl = QLabel("Opacity")
-        op_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        self.op_lbl = QLabel("Opacity")
+        self.op_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(40, 100)
         self.opacity_slider.setValue(int(self.config.opacity * 100))
@@ -413,7 +418,7 @@ class OverlayWindow(QWidget):
         grip = QSizeGrip(self)
         grip.setFixedSize(14, 14)
 
-        bottom_row.addWidget(op_lbl)
+        bottom_row.addWidget(self.op_lbl)
         bottom_row.addWidget(self.opacity_slider)
         bottom_row.addStretch()
         bottom_row.addWidget(self.model_lbl)
@@ -422,9 +427,50 @@ class OverlayWindow(QWidget):
 
         layout.addWidget(footer)
 
+    def _apply_translations(self) -> None:
+        self.btn_ui_lang.setText("EN" if self.config.ui_lang == "uk" else "UA")
+        self.btn_ui_lang.setToolTip(self._t("tip_ui_lang"))
+        self._sync_lang_btn_label()
+        self.btn_lang.setToolTip(self._t("tip_reply_lang"))
+        self.btn_settings.setToolTip(self._t("tip_settings"))
+        self.btn_hide.setToolTip(self._t("tip_hide"))
+        self.btn_close.setToolTip(self._t("tip_quit"))
+        self.btn_clip.setText(self._t("btn_clip"))
+        self.btn_clip.setToolTip(self._t("tip_clip"))
+        self.btn_region.setText(self._t("btn_region"))
+        self.btn_region.setToolTip(self._t("tip_region"))
+        self.btn_copy_1.setText(self._t("btn_copy1"))
+        self.btn_copy_1.setToolTip(self._t("tip_copy1"))
+        self.btn_copy_2.setText(self._t("btn_copy2"))
+        self.btn_copy_2.setToolTip(self._t("tip_copy2"))
+        self.btn_jira.setText(self._t("btn_jira"))
+        self.btn_jira.setToolTip(self._t("tip_jira"))
+        self.btn_cockpit.setToolTip(self._t("tip_cockpit"))
+        self.btn_new_tab.setToolTip(self._t("tip_new_tab"))
+        self.btn_clear_tab.setText(self._t("btn_clear"))
+        self.btn_clear_tab.setToolTip(self._t("tip_clear_tab"))
+        self.followup_input.setPlaceholderText(self._t("ph_followup"))
+        self.btn_send.setText(self._t("btn_ask"))
+        self.op_lbl.setText(self._t("lbl_opacity"))
+        prefix = self._t("chat_prefix")
+        for i, tab in enumerate(self._tabs):
+            m = re.search(r"(\d+)$", tab.title)
+            num = m.group(1) if m else str(i + 1)
+            tab.title = f"{prefix} {num}"
+            self.tab_bar.setTabText(i, tab.title)
+        self._refresh_stealth()
+
+    def _toggle_ui_lang(self) -> None:
+        self.config.ui_lang = "en" if self.config.ui_lang == "uk" else "uk"
+        save_config(self.config)
+        self._apply_translations()
+        self.config_changed.emit()
+        self._render_active_tab()
+        self._set_status(self._t("st_ui_lang"))
+
     def _sync_lang_btn_label(self) -> None:
-        labels = {"auto": "Reply: Auto", "en": "Reply: EN", "uk": "Reply: UA"}
-        self.btn_lang.setText(labels.get(self.config.reply_lang, "Reply: Auto"))
+        key_map = {"auto": "reply_auto", "en": "reply_en", "uk": "reply_uk"}
+        self.btn_lang.setText(self._t(key_map.get(self.config.reply_lang, "reply_auto")))
 
     def _cycle_reply_lang(self) -> None:
         order = ["auto", "en", "uk"]
@@ -432,12 +478,12 @@ class OverlayWindow(QWidget):
         self.config.reply_lang = order[(order.index(cur) + 1) % len(order)]
         save_config(self.config)
         self._sync_lang_btn_label()
-        self._set_status(f"Reply language set to: {self.config.reply_lang.upper()}")
+        self._set_status(self._t("st_reply_lang", lang=self.config.reply_lang.upper()))
 
     def _open_cockpit_browser(self) -> None:
         url = (self.config.cockpit_url or "http://127.0.0.1:8765").strip()
         webbrowser.open(url)
-        self._set_status(f"Opened {url}")
+        self._set_status(self._t("st_opened", url=url))
 
     def _format_html(self, body: str) -> str:
         fs = max(9, min(18, int(self.config.font_size)))
@@ -451,30 +497,25 @@ class OverlayWindow(QWidget):
         )
 
     def _show_welcome(self) -> None:
-        key_notice = ""
-        if not self.config.api_key:
-            key_notice = (
-                "<p class='error'><b>API key not set yet.</b> "
-                "Click <b>⚙</b> in the top bar to add your free Google Gemini API key.</p>"
-            )
+        key_notice = f"<p class='error'>{self._t('welcome_no_key')}</p>" if not self.config.api_key else ""
         _, kb_source = load_effective_system_prompt(self.config)
         if kb_source == "live":
-            mode_line = "<p class='ok'><b>● Live Cockpit Studio Tandem Active</b> (auto-synced via /api/prompt • PII filter ON)</p>"
+            mode_line = f"<p class='ok'>{self._t('welcome_kb_live')}</p>"
         elif kb_source == "file":
-            mode_line = "<p class='accent'><b>● Local Support KB Active</b> (loaded from support_system_prompt.txt • PII filter ON)</p>"
+            mode_line = f"<p class='accent'>{self._t('welcome_kb_file')}</p>"
         else:
-            mode_line = "<p class='muted'>Standard mode (start Cockpit Studio or enable KB Mode in ⚙)</p>"
+            mode_line = f"<p class='muted'>{self._t('welcome_kb_off')}</p>"
 
         body = f"""
-        <h3>AI Support Copilot HUD</h3>
+        <h3>{self._t('welcome_title')}</h3>
         {key_notice}
         {mode_line}
-        <p>Multi-chat workflow (each tab keeps isolated dialogue memory):</p>
+        <p>{self._t('welcome_intro')}</p>
         <ul>
-          <li><b>Solve chat:</b> press <span class="kbd">Ctrl+Shift+B</span> (clipboard, PII-masked) or <span class="kbd">Ctrl+Shift+A</span> (region screenshot).</li>
-          <li><b>Copy clean reply:</b> click <b>Copy 1</b> (<span class="kbd">Ctrl+Shift+C</span>) or <b>Copy 2</b>.</li>
-          <li><b>Escalate to Jira:</b> click <b>🎫 Jira</b> to auto-fill Cockpit Studio's Jira Ticket Builder (or copy Jira Wiki markup offline).</li>
-          <li><b>Parallel chats:</b> click <b>+</b> for a new customer tab, or <b>Clear</b> when finished.</li>
+          <li>{self._t('welcome_li1')}</li>
+          <li>{self._t('welcome_li2')}</li>
+          <li>{self._t('welcome_li3')}</li>
+          <li>{self._t('welcome_li4')}</li>
         </ul>
         """
         self.output_view.setHtml(self._format_html(body))
@@ -517,12 +558,12 @@ class OverlayWindow(QWidget):
 
     def add_new_tab(self) -> None:
         self._tab_counter += 1
-        state = ChatTabState(title=f"Chat {self._tab_counter}")
+        state = ChatTabState(title=f"{self._t('chat_prefix')} {self._tab_counter}")
         self._tabs.append(state)
         new_idx = self.tab_bar.addTab(state.title)
         self.tab_bar.setCurrentIndex(new_idx)
         self._render_active_tab()
-        self._set_status(f"{state.title} ready (fresh context)")
+        self._set_status(self._t("st_fresh", tab=state.title))
 
     def clear_current_tab(self) -> None:
         tab = self._current_tab()
@@ -530,7 +571,7 @@ class OverlayWindow(QWidget):
         tab.last_answer = ""
         tab.last_image = None
         self._render_active_tab()
-        self._set_status(f"{tab.title} cleared")
+        self._set_status(self._t("st_cleared", tab=tab.title))
 
     def _on_tab_changed(self, _index: int) -> None:
         self._render_active_tab()
@@ -549,17 +590,17 @@ class OverlayWindow(QWidget):
         turns = len(tab.history)
         if tab.last_answer:
             self._render_markdown(tab.last_answer)
-            self._set_status(f"{tab.title} ({turns} turns)  •  Copy 1 / Copy 2 / 🎫 Jira")
+            self._set_status(self._t("st_turns", tab=tab.title, n=turns))
         else:
             self._show_welcome()
-            self._set_status(f"{tab.title} ready")
+            self._set_status(self._t("st_tab_ready", tab=tab.title))
 
     # --- Tandem Jira Handoff ---
 
     def send_to_jira_builder(self) -> None:
         tab = self._current_tab()
         if not tab.last_answer and not tab.history:
-            self._set_status("Analyze a chat first before escalating to Jira.")
+            self._set_status(self._t("st_jira_empty"))
             return
 
         combined_user = "\n".join(u for u, _ in tab.history if u)
@@ -606,8 +647,8 @@ class OverlayWindow(QWidget):
         }
 
         if self.config.live_cockpit_sync and send_escalation_to_cockpit(self.config.cockpit_url, payload):
-            self._set_status("✓ Sent to Cockpit Studio Jira Builder!")
-            QTimer.singleShot(2500, lambda: self._set_status(f"{tab.title} ready"))
+            self._set_status(self._t("st_jira_sent"))
+            QTimer.singleShot(2500, lambda: self._set_status(self._t("st_tab_ready", tab=tab.title)))
             return
 
         # Offline fallback: copy clean Jira Wiki Markup directly to clipboard
@@ -630,8 +671,8 @@ class OverlayWindow(QWidget):
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(jira_wiki)
-        self._set_status("✓ Copied Jira Wiki Markup (Cockpit offline)")
-        QTimer.singleShot(2500, lambda: self._set_status(f"{tab.title} ready"))
+        self._set_status(self._t("st_jira_copied"))
+        QTimer.singleShot(2500, lambda: self._set_status(self._t("st_tab_ready", tab=tab.title)))
 
     # --- Public actions ---
 
@@ -729,23 +770,23 @@ class OverlayWindow(QWidget):
     def copy_reply_option(self, index: int) -> None:
         tab = self._current_tab()
         if not tab.last_answer:
-            self._set_status("Nothing to copy yet.")
+            self._set_status(self._t("st_nothing_copy"))
             return
         blocks = self._extract_reply_blocks(tab.last_answer)
         if index < len(blocks):
             to_copy = blocks[index]
-            label = f"✓ Copied Option {index + 1}!"
+            label = self._t("st_copied_opt", n=index + 1)
         elif blocks:
             to_copy = blocks[0]
-            label = "✓ Copied Option 1!"
+            label = self._t("st_copied_opt", n=1)
         else:
             to_copy = self._strip_markdown(tab.last_answer)
-            label = "✓ Copied clean text!"
+            label = self._t("st_copied_clean")
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(to_copy)
             self._set_status(label)
-            QTimer.singleShot(2000, lambda: self._set_status(f"{tab.title} ready"))
+            QTimer.singleShot(2000, lambda: self._set_status(self._t("st_tab_ready", tab=tab.title)))
 
     def copy_last_answer(self) -> None:
         self.copy_reply_option(0)
@@ -754,11 +795,10 @@ class OverlayWindow(QWidget):
         dlg = SettingsDialog(self.config, parent=self)
         if dlg.exec():
             save_config(self.config)
-            self._refresh_stealth()
-            self._sync_lang_btn_label()
+            self._apply_translations()
             self.model_lbl.setText(self.config.model)
             self.config_changed.emit()
-            self._set_status("✓ Settings saved.")
+            self._set_status(self._t("st_settings_saved"))
             self._render_active_tab()
 
     # --- Gemini interaction ---
@@ -799,9 +839,9 @@ class OverlayWindow(QWidget):
 
         effective_prompt, kb_source = load_effective_system_prompt(self.config)
         kb_tag = " [Live Cockpit KB]" if kb_source == "live" else " [Local KB]" if kb_source == "file" else ""
-        self._set_status(f"{tab.title} • {status_prefix}Thinking with {self.config.model}{kb_tag}...")
+        self._set_status(self._t("st_thinking", tab=tab.title, prefix=status_prefix, model=self.config.model, kb=kb_tag))
         self.output_view.setHtml(
-            self._format_html("<p class='accent'>✨ Analyzing customer case against your Knowledge Base...</p>")
+            self._format_html(f"<p class='accent'>{self._t('html_analyzing')}</p>")
         )
 
         self._worker = GeminiWorker(
@@ -812,6 +852,7 @@ class OverlayWindow(QWidget):
             user_prompt=user_prompt,
             previous_answer=tab.last_answer,
             chat_history=tab.history,
+            ui_lang=self.config.ui_lang,
             reply_lang=self.config.reply_lang,
             parent=self,
         )
@@ -834,13 +875,13 @@ class OverlayWindow(QWidget):
             tab.history = tab.history[-10:]
         if tab is self._current_tab():
             self._render_markdown(final_text)
-            self._set_status(f"{tab.title} ({len(tab.history)} turns)  •  Copy 1 / Copy 2 / 🎫 Jira")
+            self._set_status(self._t("st_turns", tab=tab.title, n=len(tab.history)))
 
     def _show_error(self, message: str) -> None:
-        self._set_status("Error")
+        self._set_status(self._t("st_error"))
         safe_msg = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         self.output_view.setHtml(
-            self._format_html(f"<p class='error'><b>Error:</b> {safe_msg}</p>")
+            self._format_html(f"<p class='error'><b>{self._t('err_prefix')}</b> {safe_msg}</p>")
         )
 
     def _set_status(self, text: str) -> None:

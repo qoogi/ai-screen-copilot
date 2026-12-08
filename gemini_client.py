@@ -23,6 +23,7 @@ class GeminiWorker(QThread):
         user_prompt: str = "",
         previous_answer: str = "",
         chat_history: list[tuple[str, str]] | None = None,
+        ui_lang: str = "en",
         reply_lang: str = "auto",
         parent=None,
     ) -> None:
@@ -34,6 +35,7 @@ class GeminiWorker(QThread):
         self._user_prompt = user_prompt
         self._previous_answer = previous_answer
         self._chat_history = list(chat_history or [])
+        self._ui_lang = ui_lang or "en"
         self._reply_lang = reply_lang or "auto"
 
     def run(self) -> None:
@@ -64,12 +66,16 @@ class GeminiWorker(QThread):
                     types.Part.from_bytes(data=self._image_bytes, mime_type="image/png")
                 )
 
+            checklist_lang = "Ukrainian" if self._ui_lang == "uk" else "English"
             lang_instruction = (
-                "Write Option 1 and Option 2 customer replies in natural, polite Support Ukrainian."
-                if self._reply_lang == "uk"
-                else "Write Option 1 and Option 2 customer replies in natural, polite Support English."
-                if self._reply_lang == "en"
-                else "Write Option 1 and Option 2 customer replies in the SAME language as the customer's message."
+                f"Write the Action Checklist in {checklist_lang}. "
+                + (
+                    "Write Option 1 and Option 2 customer replies in natural, polite Support Ukrainian."
+                    if self._reply_lang == "uk"
+                    else "Write Option 1 and Option 2 customer replies in natural, polite Support English."
+                    if self._reply_lang == "en"
+                    else "Write Option 1 and Option 2 customer replies in the SAME language as the customer's message."
+                )
             )
 
             if self._user_prompt.strip():

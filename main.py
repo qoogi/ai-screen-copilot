@@ -8,6 +8,7 @@ from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from config import load_config
+from i18n import tr
 from hotkeys import (
     HOTKEY_CAPTURE_FULL,
     HOTKEY_CAPTURE_REGION,
@@ -72,17 +73,29 @@ def main() -> int:
 
     hotkeys.hotkey_pressed.connect(on_hotkey)
 
-    # System tray menu
+    # System tray menu (dynamically localized on language switch)
     tray = QSystemTrayIcon(create_tray_icon(), app)
-    tray.setToolTip("Screen Assistant (Ctrl+Shift+B Clipboard • Ctrl+Shift+H Toggle)")
 
     menu = QMenu()
-    act_toggle = QAction("Show / Hide (Ctrl+Shift+H)", menu)
-    act_clip = QAction("Solve Clipboard [PII-Safe] (Ctrl+Shift+B)", menu)
-    act_full = QAction("Capture Full Screen", menu)
-    act_region = QAction("Capture Region (Ctrl+Shift+A)", menu)
-    act_settings = QAction("Settings...", menu)
-    act_quit = QAction("Quit", menu)
+    act_toggle = QAction(menu)
+    act_clip = QAction(menu)
+    act_full = QAction(menu)
+    act_region = QAction(menu)
+    act_settings = QAction(menu)
+    act_quit = QAction(menu)
+
+    def refresh_tray_labels() -> None:
+        lang = config.ui_lang
+        tray.setToolTip(tr(lang, "tray_tip"))
+        act_toggle.setText(tr(lang, "tray_toggle"))
+        act_clip.setText(tr(lang, "tray_clip"))
+        act_region.setText(tr(lang, "tray_region"))
+        act_full.setText(tr(lang, "tray_full"))
+        act_settings.setText(tr(lang, "tray_settings"))
+        act_quit.setText(tr(lang, "tray_quit"))
+
+    refresh_tray_labels()
+    window.config_changed.connect(refresh_tray_labels)
 
     act_toggle.triggered.connect(window.toggle_visibility)
     act_clip.triggered.connect(window.trigger_clipboard_solve)

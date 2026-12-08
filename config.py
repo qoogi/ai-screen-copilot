@@ -72,6 +72,7 @@ class AppConfig:
     live_cockpit_sync: bool = True
     cockpit_url: str = DEFAULT_COCKPIT_URL
     kb_prompt_path: str = DEFAULT_KB_PROMPT_PATH
+    ui_lang: str = "en"  # "en" | "uk"
     reply_lang: str = "auto"  # "auto" | "en" | "uk"
     mask_pii_enabled: bool = True
     disable_ctrl_tap_in_kb: bool = True
@@ -170,6 +171,9 @@ def load_config() -> AppConfig:
         changed = True
     if cfg.system_prompt.strip() == OLD_DEFAULT_SYSTEM_PROMPT.strip():
         cfg.system_prompt = DEFAULT_SYSTEM_PROMPT
+        changed = True
+    if cfg.ui_lang not in ("en", "uk"):
+        cfg.ui_lang = "en"
         changed = True
     if cfg.reply_lang not in ("auto", "en", "uk"):
         cfg.reply_lang = "auto"
