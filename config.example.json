@@ -1,6 +1,6 @@
 {
   "api_key": "",
-  "model": "gemini-3.8-flash",
+  "model": "gemini-3.5-flash-lite",
   "opacity": 0.94,
   "font_size": 11,
   "stealth_enabled": true,

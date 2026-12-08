@@ -205,7 +205,7 @@ class SettingsDialog(QDialog):
 
     def _on_save(self) -> None:
         self._config.api_key = self.api_key_input.text().strip()
-        self._config.model = self.model_combo.currentText().strip() or "gemini-3.8-flash"
+        self._config.model = self.model_combo.currentText().strip() or "gemini-3.5-flash-lite"
         self._config.reply_lang = str(self.reply_lang_combo.currentData() or "auto")
         self._config.font_size = self.font_size_spin.value()
         self._config.stealth_enabled = self.stealth_checkbox.isChecked()

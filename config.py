@@ -34,9 +34,11 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 AVAILABLE_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.5-pro",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3.1-pro-preview",
     "gemini-4-hydrogen",
     "gemini-4-neon",
@@ -46,7 +48,6 @@ AVAILABLE_MODELS = [
 
 DEPRECATED_MODELS = {
     "gemini-2.0-flash",
-    "gemini-3.5-flash-lite",
 }
 
 DEFAULT_COCKPIT_URL = "http://127.0.0.1:8765"
@@ -62,7 +63,7 @@ DEFAULT_KB_PROMPT_PATH = str(
 @dataclass
 class AppConfig:
     api_key: str = ""
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-3.5-flash-lite"
     opacity: float = 0.94
     font_size: int = 11
     stealth_enabled: bool = True
@@ -165,7 +166,7 @@ def load_config() -> AppConfig:
 
     changed = False
     if cfg.model in DEPRECATED_MODELS:
-        cfg.model = "gemini-3.8-flash"
+        cfg.model = "gemini-3.5-flash-lite"
         changed = True
     if cfg.system_prompt.strip() == OLD_DEFAULT_SYSTEM_PROMPT.strip():
         cfg.system_prompt = DEFAULT_SYSTEM_PROMPT
