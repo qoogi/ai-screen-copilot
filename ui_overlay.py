@@ -1,9 +1,10 @@
-"""Main frameless, always-on-top, capture-excluded overlay window."""
+"""Main frameless, always-on-top, capture-excluded HUD overlay window."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import re
+import webbrowser
 
 import markdown
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
@@ -23,7 +24,12 @@ from PyQt6.QtWidgets import (
 )
 
 from capture import RegionSelector, capture_active_screen
-from config import AppConfig, load_effective_system_prompt, save_config
+from config import (
+    AppConfig,
+    load_effective_system_prompt,
+    save_config,
+    send_escalation_to_cockpit,
+)
 from gemini_client import GeminiWorker
 from pii_masker import mask_pii
 from stealth import apply_stealth
@@ -35,89 +41,93 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <meta charset="utf-8">
 <style>
   body {{
-    color: #e6edf3;
-    font-family: "Segoe UI", -apple-system, sans-serif;
+    color: #e2e8f0;
+    font-family: "Segoe UI", Inter, -apple-system, sans-serif;
     font-size: {font_size}px;
-    line-height: 1.4;
+    line-height: 1.48;
     margin: 0;
     padding: 0;
   }}
   h1, h2, h3 {{
-    color: #ffffff;
-    margin-top: 6px;
+    color: #f8fafc;
+    margin-top: 8px;
     margin-bottom: 4px;
+    font-weight: 700;
   }}
   h1 {{ font-size: {h1_size}px; }}
-  h2 {{ font-size: {h2_size}px; }}
-  h3 {{ font-size: {h3_size}px; }}
+  h2 {{ font-size: {h2_size}px; color: #38bdf8; }}
+  h3 {{ font-size: {h3_size}px; color: #38bdf8; }}
   p {{ margin: 4px 0; }}
-  ul, ol {{ margin: 4px 0; padding-left: 16px; }}
-  li {{ margin: 2px 0; }}
+  ul, ol {{ margin: 4px 0 8px 0; padding-left: 17px; }}
+  li {{ margin: 3px 0; }}
   strong {{ color: #ffffff; }}
   code {{
-    background-color: #21262d;
-    color: #79c0ff;
-    padding: 1px 4px;
-    border-radius: 3px;
+    background-color: #1e293b;
+    color: #38bdf8;
+    padding: 1px 5px;
+    border-radius: 4px;
     font-family: "Cascadia Code", "Consolas", monospace;
     font-size: {code_size}px;
   }}
   pre {{
-    background-color: #0d1117;
-    border: 1px solid #30363d;
-    border-radius: 5px;
-    padding: 6px 8px;
-    margin: 4px 0;
+    background-color: #0b1120;
+    border: 1px solid #334155;
+    border-radius: 7px;
+    padding: 7px 9px;
+    margin: 5px 0;
     white-space: pre-wrap;
     word-wrap: break-word;
   }}
   pre code {{
     background-color: transparent;
-    color: #e6edf3;
+    color: #e2e8f0;
     padding: 0;
     white-space: pre-wrap;
   }}
   .reply-card {{
-    background-color: #0d1117;
-    border: 1px solid #30363d;
-    border-left: 3px solid #58a6ff;
-    border-radius: 6px;
-    padding: 8px 10px;
-    margin: 5px 0 8px 0;
-    color: #f0f6fc;
-    font-family: "Segoe UI", -apple-system, sans-serif;
+    background-color: #0b1120;
+    border: 1px solid #1e293b;
+    border-left: 3px solid #38bdf8;
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin: 6px 0 9px 0;
+    color: #f8fafc;
+    font-family: "Segoe UI", Inter, -apple-system, sans-serif;
     white-space: normal;
   }}
+  .reply-card-alt {{
+    border-left-color: #fbbf24;
+  }}
   blockquote {{
-    border-left: 2px solid #58a6ff;
+    border-left: 2px solid #38bdf8;
     margin: 5px 0;
-    padding-left: 8px;
-    color: #8b949e;
+    padding-left: 9px;
+    color: #94a3b8;
   }}
   table {{
     border-collapse: collapse;
-    margin: 5px 0;
+    margin: 6px 0;
     width: 100%;
   }}
   th, td {{
-    border: 1px solid #30363d;
-    padding: 3px 6px;
+    border: 1px solid #334155;
+    padding: 4px 7px;
     text-align: left;
   }}
-  th {{
-    background-color: #1c212c;
-  }}
-  .muted {{ color: #8b949e; }}
-  .accent {{ color: #58a6ff; }}
-  .error {{ color: #f85149; }}
+  th {{ background-color: #1e293b; color: #cbd5e1; }}
+  .muted {{ color: #94a3b8; }}
+  .accent {{ color: #38bdf8; }}
+  .ok {{ color: #34d399; }}
+  .warn {{ color: #fbbf24; }}
+  .error {{ color: #fb7185; }}
   .kbd {{
-    background-color: #21262d;
-    border: 1px solid #30363d;
-    border-radius: 3px;
+    background-color: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 4px;
     padding: 1px 5px;
     font-family: "Cascadia Code", "Consolas", monospace;
     font-size: {code_size}px;
-    color: #c9d1d9;
+    color: #e2e8f0;
   }}
 </style>
 </head>
@@ -164,7 +174,7 @@ class ChatTabState:
 
 
 class OverlayWindow(QWidget):
-    """Main stealth AI assistant overlay."""
+    """Main stealth AI support assistant HUD (tandem with Cockpit Studio)."""
 
     quit_requested = pyqtSignal()
     config_changed = pyqtSignal()
@@ -181,20 +191,21 @@ class OverlayWindow(QWidget):
         self._region_selector = RegionSelector(stealth_enabled=self.config.stealth_enabled)
         self._region_selector.region_captured.connect(self._on_region_captured)
 
-        self.setWindowTitle("Screen Assistant")
+        self.setWindowTitle("AI Screen Copilot")
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setMinimumSize(260, 200)
+        self.setMinimumSize(320, 260)
         self.resize(self.config.window_width, self.config.window_height)
         self.move(self.config.window_x, self.config.window_y)
         self.setWindowOpacity(max(0.35, min(1.0, self.config.opacity)))
 
         self._build_ui()
         self._apply_styles()
+        self._sync_lang_btn_label()
         self._show_welcome()
 
     def showEvent(self, event) -> None:  # type: ignore[override]
@@ -210,13 +221,13 @@ class OverlayWindow(QWidget):
         self._region_selector._stealth_enabled = self.config.stealth_enabled
         if self.config.stealth_enabled and self._stealth_active:
             self.stealth_badge.setText("● Hidden from share")
-            self.stealth_badge.setStyleSheet("color: #3fb950; font-size: 11px; font-weight: 600;")
+            self.stealth_badge.setStyleSheet("color: #34d399; font-size: 10.5px; font-weight: 700;")
         elif not self.config.stealth_enabled:
             self.stealth_badge.setText("● Share-visible")
-            self.stealth_badge.setStyleSheet("color: #d29922; font-size: 11px; font-weight: 600;")
+            self.stealth_badge.setStyleSheet("color: #fbbf24; font-size: 10.5px; font-weight: 700;")
         else:
             self.stealth_badge.setText("● Stealth unavailable")
-            self.stealth_badge.setStyleSheet("color: #f85149; font-size: 11px; font-weight: 600;")
+            self.stealth_badge.setStyleSheet("color: #fb7185; font-size: 10.5px; font-weight: 700;")
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -230,75 +241,105 @@ class OverlayWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # --- Header bar ---
+        # --- Row 1: Draggable brand header ---
         header = DraggableHeader(self)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(12, 8, 8, 8)
-        header_layout.setSpacing(6)
+        header_layout.setContentsMargins(11, 8, 8, 7)
+        header_layout.setSpacing(7)
+
+        logo_lbl = QLabel("✦")
+        logo_lbl.setObjectName("brandLogo")
+        logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_lbl.setFixedSize(26, 26)
+        header_layout.addWidget(logo_lbl)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(0)
-        title_lbl = QLabel("Screen Assistant")
-        title_lbl.setStyleSheet("color: #f0f6fc; font-weight: 700; font-size: 13px;")
+        title_lbl = QLabel("AI Screen Copilot")
+        title_lbl.setStyleSheet("color: #f8fafc; font-weight: 800; font-size: 12.5px;")
         self.stealth_badge = QLabel("● Initializing...")
-        self.stealth_badge.setStyleSheet("color: #8b949e; font-size: 11px;")
+        self.stealth_badge.setStyleSheet("color: #94a3b8; font-size: 10.5px;")
         title_col.addWidget(title_lbl)
         title_col.addWidget(self.stealth_badge)
         header_layout.addLayout(title_col)
         header_layout.addStretch()
 
-        self.btn_clip = QPushButton("Clip")
-        self.btn_clip.setObjectName("accentBtn")
-        self.btn_clip.setToolTip("Solve copied customer message with local PII filter (Ctrl+Shift+B)")
-        self.btn_clip.clicked.connect(self.trigger_clipboard_solve)
-
-        self.btn_region = QPushButton("Region")
-        self.btn_region.setToolTip("Select screen region with mouse (Ctrl+Shift+A)")
-        self.btn_region.clicked.connect(self.trigger_region_capture)
-
-        self.btn_copy_1 = QPushButton("Copy 1")
-        self.btn_copy_1.setToolTip("Copy Option 1 (Standard EN) as clean text (Ctrl+Shift+C)")
-        self.btn_copy_1.clicked.connect(lambda: self.copy_reply_option(0))
-
-        self.btn_copy_2 = QPushButton("Copy 2")
-        self.btn_copy_2.setToolTip("Copy Option 2 (De-escalation EN) as clean text")
-        self.btn_copy_2.clicked.connect(lambda: self.copy_reply_option(1))
+        self.btn_lang = QPushButton("Lang: Auto")
+        self.btn_lang.setObjectName("pillBtn")
+        self.btn_lang.setToolTip("Cycle customer reply language: Auto → EN → UA")
+        self.btn_lang.clicked.connect(self._cycle_reply_lang)
 
         self.btn_settings = QPushButton("⚙")
-        self.btn_settings.setFixedWidth(28)
-        self.btn_settings.setToolTip("Settings")
+        self.btn_settings.setFixedSize(28, 26)
+        self.btn_settings.setToolTip("Settings (API Key, Gemini 3/4 Model, Cockpit Tandem)")
         self.btn_settings.clicked.connect(self.open_settings)
 
         self.btn_hide = QPushButton("—")
-        self.btn_hide.setFixedWidth(28)
+        self.btn_hide.setFixedSize(28, 26)
         self.btn_hide.setToolTip("Hide to tray (Ctrl+Shift+H)")
         self.btn_hide.clicked.connect(self.hide)
 
         self.btn_close = QPushButton("×")
         self.btn_close.setObjectName("closeBtn")
-        self.btn_close.setFixedWidth(28)
-        self.btn_close.setToolTip("Quit Screen Assistant")
+        self.btn_close.setFixedSize(28, 26)
+        self.btn_close.setToolTip("Quit AI Screen Copilot")
         self.btn_close.clicked.connect(self._on_quit_clicked)
+
+        for btn in (self.btn_lang, self.btn_settings, self.btn_hide, self.btn_close):
+            header_layout.addWidget(btn)
+        layout.addWidget(header)
+
+        # --- Row 2: Quick Action Bar ---
+        action_bar = QFrame()
+        action_bar.setObjectName("actionBar")
+        act_layout = QHBoxLayout(action_bar)
+        act_layout.setContentsMargins(10, 6, 10, 6)
+        act_layout.setSpacing(5)
+
+        self.btn_clip = QPushButton("📋 Clip")
+        self.btn_clip.setObjectName("accentBtn")
+        self.btn_clip.setToolTip("Solve copied customer message with local PII filter (Ctrl+Shift+B)")
+        self.btn_clip.clicked.connect(self.trigger_clipboard_solve)
+
+        self.btn_region = QPushButton("✂ Region")
+        self.btn_region.setToolTip("Select screen region with mouse (Ctrl+Shift+A)")
+        self.btn_region.clicked.connect(self.trigger_region_capture)
+
+        self.btn_copy_1 = QPushButton("Copy 1")
+        self.btn_copy_1.setToolTip("Copy Option 1 (Standard) as clean plain text (Ctrl+Shift+C)")
+        self.btn_copy_1.clicked.connect(lambda: self.copy_reply_option(0))
+
+        self.btn_copy_2 = QPushButton("Copy 2")
+        self.btn_copy_2.setToolTip("Copy Option 2 (De-escalation) as clean plain text")
+        self.btn_copy_2.clicked.connect(lambda: self.copy_reply_option(1))
+
+        self.btn_jira = QPushButton("🎫 Jira")
+        self.btn_jira.setObjectName("successBtn")
+        self.btn_jira.setToolTip("Send escalation to Cockpit Studio Jira Builder (or copy Jira Wiki markup)")
+        self.btn_jira.clicked.connect(self.send_to_jira_builder)
+
+        self.btn_cockpit = QPushButton("🌐")
+        self.btn_cockpit.setFixedWidth(30)
+        self.btn_cockpit.setToolTip("Open Cockpit Studio in browser")
+        self.btn_cockpit.clicked.connect(self._open_cockpit_browser)
 
         for btn in (
             self.btn_clip,
             self.btn_region,
             self.btn_copy_1,
             self.btn_copy_2,
-            self.btn_settings,
-            self.btn_hide,
-            self.btn_close,
+            self.btn_jira,
+            self.btn_cockpit,
         ):
-            header_layout.addWidget(btn)
+            act_layout.addWidget(btn)
+        layout.addWidget(action_bar)
 
-        layout.addWidget(header)
-
-        # --- Multi-chat tab bar ---
+        # --- Row 3: Multi-chat tab bar ---
         tab_strip = QFrame()
         tab_strip.setObjectName("tabStrip")
         tab_layout = QHBoxLayout(tab_strip)
-        tab_layout.setContentsMargins(8, 4, 8, 4)
-        tab_layout.setSpacing(4)
+        tab_layout.setContentsMargins(10, 4, 10, 4)
+        tab_layout.setSpacing(5)
 
         self.tab_bar = QTabBar()
         self.tab_bar.setObjectName("chatTabs")
@@ -347,7 +388,7 @@ class OverlayWindow(QWidget):
         input_row = QHBoxLayout()
         input_row.setSpacing(6)
         self.followup_input = QLineEdit()
-        self.followup_input.setPlaceholderText("Ask a follow-up or type an English question...")
+        self.followup_input.setPlaceholderText("Add admin notes or follow-up message in this chat...")
         self.followup_input.returnPressed.connect(self._on_followup_submit)
         self.btn_send = QPushButton("Ask")
         self.btn_send.setObjectName("accentBtn")
@@ -359,15 +400,15 @@ class OverlayWindow(QWidget):
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(0, 0, 0, 0)
         op_lbl = QLabel("Opacity")
-        op_lbl.setStyleSheet("color: #8b949e; font-size: 11px;")
+        op_lbl.setStyleSheet("color: #94a3b8; font-size: 11px;")
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(40, 100)
         self.opacity_slider.setValue(int(self.config.opacity * 100))
-        self.opacity_slider.setFixedWidth(90)
+        self.opacity_slider.setFixedWidth(86)
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
 
         self.model_lbl = QLabel(self.config.model)
-        self.model_lbl.setStyleSheet("color: #6e7681; font-size: 11px;")
+        self.model_lbl.setStyleSheet("color: #64748b; font-size: 11px; font-family: Consolas, monospace;")
 
         grip = QSizeGrip(self)
         grip.setFixedSize(14, 14)
@@ -381,15 +422,32 @@ class OverlayWindow(QWidget):
 
         layout.addWidget(footer)
 
+    def _sync_lang_btn_label(self) -> None:
+        labels = {"auto": "Reply: Auto", "en": "Reply: EN", "uk": "Reply: UA"}
+        self.btn_lang.setText(labels.get(self.config.reply_lang, "Reply: Auto"))
+
+    def _cycle_reply_lang(self) -> None:
+        order = ["auto", "en", "uk"]
+        cur = self.config.reply_lang if self.config.reply_lang in order else "auto"
+        self.config.reply_lang = order[(order.index(cur) + 1) % len(order)]
+        save_config(self.config)
+        self._sync_lang_btn_label()
+        self._set_status(f"Reply language set to: {self.config.reply_lang.upper()}")
+
+    def _open_cockpit_browser(self) -> None:
+        url = (self.config.cockpit_url or "http://127.0.0.1:8765").strip()
+        webbrowser.open(url)
+        self._set_status(f"Opened {url}")
+
     def _format_html(self, body: str) -> str:
-        fs = max(8, min(18, int(self.config.font_size)))
+        fs = max(9, min(18, int(self.config.font_size)))
         return HTML_TEMPLATE.format(
             body=body,
             font_size=fs,
             h1_size=fs + 2,
             h2_size=fs + 1,
             h3_size=fs + 1,
-            code_size=max(8, fs - 1),
+            code_size=max(9, fs - 1),
         )
 
     def _show_welcome(self) -> None:
@@ -397,31 +455,35 @@ class OverlayWindow(QWidget):
         if not self.config.api_key:
             key_notice = (
                 "<p class='error'><b>API key not set yet.</b> "
-                "Click <b>⚙</b> in the top bar to enter your Google Gemini API key.</p>"
+                "Click <b>⚙</b> in the top bar to add your free Google Gemini API key.</p>"
             )
-        _, kb_loaded = load_effective_system_prompt(self.config)
-        mode_line = (
-            "<p class='accent'><b>● Custom Support KB Active</b> (synced live from flows/ • local PII filter ON)</p>"
-            if kb_loaded
-            else "<p class='muted'>Standard mode (enable Custom Support KB Mode in ⚙ to load flows/ KB)</p>"
-        )
+        _, kb_source = load_effective_system_prompt(self.config)
+        if kb_source == "live":
+            mode_line = "<p class='ok'><b>● Live Cockpit Studio Tandem Active</b> (auto-synced via /api/prompt • PII filter ON)</p>"
+        elif kb_source == "file":
+            mode_line = "<p class='accent'><b>● Local Support KB Active</b> (loaded from support_system_prompt.txt • PII filter ON)</p>"
+        else:
+            mode_line = "<p class='muted'>Standard mode (start Cockpit Studio or enable KB Mode in ⚙)</p>"
+
         body = f"""
         <h3>AI Support Copilot HUD</h3>
         {key_notice}
         {mode_line}
-        <p>Multi-chat workflow (each tab keeps its own dialogue history):</p>
+        <p>Multi-chat workflow (each tab keeps isolated dialogue memory):</p>
         <ul>
-          <li><b>Same customer:</b> press <span class="kbd">Ctrl+Shift+A</span> (select message only) or <span class="kbd">Ctrl+Shift+B</span> (clipboard) or type admin facts in <b>Ask</b> — continues this tab!</li>
-          <li><b>New customer:</b> click <b>+</b> to open a fresh tab (or <b>Clear</b> on a finished chat).</li>
-          <li><b>Copy clean EN:</b> click <b>Copy 1</b> (<span class="kbd">Ctrl+Shift+C</span>) or <b>Copy 2</b>.</li>
-          <li><span class="kbd">Ctrl+Shift+H</span> — Hide / Show</li>
+          <li><b>Solve chat:</b> press <span class="kbd">Ctrl+Shift+B</span> (clipboard, PII-masked) or <span class="kbd">Ctrl+Shift+A</span> (region screenshot).</li>
+          <li><b>Copy clean reply:</b> click <b>Copy 1</b> (<span class="kbd">Ctrl+Shift+C</span>) or <b>Copy 2</b>.</li>
+          <li><b>Escalate to Jira:</b> click <b>🎫 Jira</b> to auto-fill Cockpit Studio's Jira Ticket Builder (or copy Jira Wiki markup offline).</li>
+          <li><b>Parallel chats:</b> click <b>+</b> for a new customer tab, or <b>Clear</b> when finished.</li>
         </ul>
         """
         self.output_view.setHtml(self._format_html(body))
 
     def _render_markdown(self, md_text: str) -> None:
-        # Render ```text ... ``` reply blocks as clean soft-wrapping HTML cards (Qt <pre> overflows)
+        card_idx = 0
+
         def _replace_text_fence(m: re.Match[str]) -> str:
+            nonlocal card_idx
             inner = m.group(1).strip()
             safe = (
                 inner.replace("&", "&amp;")
@@ -429,7 +491,9 @@ class OverlayWindow(QWidget):
                 .replace(">", "&gt;")
                 .replace("\n", "<br>")
             )
-            return f'<div class="reply-card">{safe}</div>'
+            cls = "reply-card reply-card-alt" if card_idx == 1 else "reply-card"
+            card_idx += 1
+            return f'<div class="{cls}">{safe}</div>'
 
         transformed = re.sub(
             r"```(?:text|txt)?\s*\n(.*?)\n```",
@@ -485,12 +549,91 @@ class OverlayWindow(QWidget):
         turns = len(tab.history)
         if tab.last_answer:
             self._render_markdown(tab.last_answer)
-            self._set_status(f"{tab.title} ({turns} turns)  •  Copy 1 / Copy 2")
+            self._set_status(f"{tab.title} ({turns} turns)  •  Copy 1 / Copy 2 / 🎫 Jira")
         else:
             self._show_welcome()
             self._set_status(f"{tab.title} ready")
 
-    # --- Public actions (connected to hotkeys, tray, and buttons) ---
+    # --- Tandem Jira Handoff ---
+
+    def send_to_jira_builder(self) -> None:
+        tab = self._current_tab()
+        if not tab.last_answer and not tab.history:
+            self._set_status("Analyze a chat first before escalating to Jira.")
+            return
+
+        combined_user = "\n".join(u for u, _ in tab.history if u)
+        ans = tab.last_answer or ""
+
+        # Extract department hint from AI answer
+        dept = "Payments & Finance L2"
+        esc_match = re.search(r"Escalation:\s*Yes\s*(?:\(([^)]+)\)|[-—:]\s*([^\n]+))", ans, re.I)
+        if esc_match:
+            dept = (esc_match.group(1) or esc_match.group(2) or dept).strip()
+        elif re.search(r"self[-\s]?exclusion|gambling harm|vip", combined_user + " " + ans, re.I):
+            dept = "VIP & Responsible Gaming"
+        elif re.search(r"\bkyc\b|verification|source of funds|\bsof\b|2fa", combined_user + " " + ans, re.I):
+            dept = "KYC & Verification"
+        elif re.search(r"chargeback|hack|compromised|risk|duplicate|vpn", combined_user + " " + ans, re.I):
+            dept = "Risk, Fraud & Compliance"
+        elif re.search(r"slot|live casino|dealer|round", combined_user + " " + ans, re.I):
+            dept = "Game Providers & Technical L2"
+        elif re.search(r"sportsbook|bet slip|settlement|tennis|cash out", combined_user + " " + ans, re.I):
+            dept = "Sportsbook Trading"
+
+        priority = "URGENT" if re.search(r"urgent|self[-\s]?exclusion|hack|compromised", combined_user + " " + ans, re.I) else "Normal"
+
+        # Extract payment method / amount / ref
+        m_amt = re.search(r"([€$£]\s*\d+(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s*(?:EUR|USD|GBP|USDT|BTC|ETH)\b)", combined_user, re.I)
+        m_method = re.search(r"\b(Visa|Mastercard|Apple Pay|Google Pay|Skrill|Neteller|PayPal|MiFinity|SEPA|Bank Transfer|TRC-20|ERC-20|BEP-20)\b", combined_user, re.I)
+        m_ref = re.search(r"\b(0x[a-fA-F0-9]{64}|[a-fA-F0-9]{64}|ARN[A-Z0-9-]{4,24}|(?:ref|round|bet|ticket)\s*[:#-]?\s*[A-Z0-9-]{5,24})\b", combined_user, re.I)
+
+        asset = " / ".join(x for x in [m_method.group(1) if m_method else "", m_amt.group(1) if m_amt else ""] if x)
+        ref = m_ref.group(1) if m_ref else ""
+
+        bullets = re.findall(r"(?m)^[-*]\s+(.+)$", ans.split("### Option 1")[0])
+        checks = "; ".join(self._strip_markdown(b) for b in bullets[:4]) if bullets else "Reviewed player chat and verified SOP rules on L1."
+        summary = self._strip_markdown(combined_user[-280:]).replace("\n", " ").strip() or "Escalated from AI Screen Copilot HUD."
+
+        payload = {
+            "department": dept,
+            "priority": priority,
+            "issueType": f"L2 Escalation ({tab.title})",
+            "asset": asset,
+            "ref": ref,
+            "summary": summary,
+            "checks": checks,
+        }
+
+        if self.config.live_cockpit_sync and send_escalation_to_cockpit(self.config.cockpit_url, payload):
+            self._set_status("✓ Sent to Cockpit Studio Jira Builder!")
+            QTimer.singleShot(2500, lambda: self._set_status(f"{tab.title} ready"))
+            return
+
+        # Offline fallback: copy clean Jira Wiki Markup directly to clipboard
+        jira_wiki = "\n".join(
+            [
+                "h3. Escalation Details",
+                "||Field||Value||",
+                f"|*Department*|{dept}|",
+                f"|*Priority*|{priority}|",
+                f"|*Method / Amount*|{asset or '-'}|",
+                f"|*Ref / ARN / TxID*|{{{{{ref or '-'}}}}}|",
+                "",
+                "h3. Summary",
+                summary,
+                "",
+                "h3. L1 Checks Completed",
+                f"* {checks}",
+            ]
+        )
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(jira_wiki)
+        self._set_status("✓ Copied Jira Wiki Markup (Cockpit offline)")
+        QTimer.singleShot(2500, lambda: self._set_status(f"{tab.title} ready"))
+
+    # --- Public actions ---
 
     def toggle_visibility(self) -> None:
         if self.isVisible():
@@ -502,7 +645,6 @@ class OverlayWindow(QWidget):
 
     def trigger_full_capture(self) -> None:
         self._set_status("Capturing full screen...")
-        # If stealth is disabled, briefly hide so the overlay isn't in the screenshot
         need_temp_hide = self.isVisible() and not self._stealth_active
         if need_temp_hide:
             self.hide()
@@ -561,7 +703,7 @@ class OverlayWindow(QWidget):
         prompt = (
             "Customer message (PII masked locally):\n"
             f"{safe_text}\n\n"
-            "Provide the L1 Support action checklist (UA) and 2 ready-to-send Support English replies."
+            "Provide the L1 Support action checklist and 2 ready-to-send customer replies."
         )
         prefix = f"Clipboard ({redactions} PII masked) • " if redactions else "Clipboard • "
         self._send_to_gemini(
@@ -592,13 +734,13 @@ class OverlayWindow(QWidget):
         blocks = self._extract_reply_blocks(tab.last_answer)
         if index < len(blocks):
             to_copy = blocks[index]
-            label = f"Copied Option {index + 1} (clean EN)!"
+            label = f"✓ Copied Option {index + 1}!"
         elif blocks:
             to_copy = blocks[0]
-            label = "Copied Option 1 (clean EN)!"
+            label = "✓ Copied Option 1!"
         else:
             to_copy = self._strip_markdown(tab.last_answer)
-            label = "Copied clean text!"
+            label = "✓ Copied clean text!"
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(to_copy)
@@ -606,7 +748,6 @@ class OverlayWindow(QWidget):
             QTimer.singleShot(2000, lambda: self._set_status(f"{tab.title} ready"))
 
     def copy_last_answer(self) -> None:
-        # Default Ctrl+Shift+C copies clean Option 1 EN reply (or clean stripped text)
         self.copy_reply_option(0)
 
     def open_settings(self) -> None:
@@ -614,9 +755,10 @@ class OverlayWindow(QWidget):
         if dlg.exec():
             save_config(self.config)
             self._refresh_stealth()
+            self._sync_lang_btn_label()
             self.model_lbl.setText(self.config.model)
             self.config_changed.emit()
-            self._set_status("Settings saved.")
+            self._set_status("✓ Settings saved.")
             self._render_active_tab()
 
     # --- Gemini interaction ---
@@ -630,7 +772,6 @@ class OverlayWindow(QWidget):
         if self.config.mask_pii_enabled:
             safe_text, _ = mask_pii(text)
         tab = self._current_tab()
-        # Only re-send last screenshot if this tab has no text history yet (e.g. 1st follow-up after screenshot)
         img = tab.last_image if len(tab.history) <= 1 else None
         self._send_to_gemini(
             image_bytes=img,
@@ -656,11 +797,11 @@ class OverlayWindow(QWidget):
         if image_bytes is not None:
             tab.last_image = image_bytes
 
-        effective_prompt, kb_loaded = load_effective_system_prompt(self.config)
-        kb_tag = " [Custom KB]" if kb_loaded else ""
+        effective_prompt, kb_source = load_effective_system_prompt(self.config)
+        kb_tag = " [Live Cockpit KB]" if kb_source == "live" else " [Local KB]" if kb_source == "file" else ""
         self._set_status(f"{tab.title} • {status_prefix}Thinking with {self.config.model}{kb_tag}...")
         self.output_view.setHtml(
-            self._format_html("<p class='accent'>Analyzing question and generating answer...</p>")
+            self._format_html("<p class='accent'>✨ Analyzing customer case against your Knowledge Base...</p>")
         )
 
         self._worker = GeminiWorker(
@@ -671,6 +812,7 @@ class OverlayWindow(QWidget):
             user_prompt=user_prompt,
             previous_answer=tab.last_answer,
             chat_history=tab.history,
+            reply_lang=self.config.reply_lang,
             parent=self,
         )
         self._worker.chunk_received.connect(self._on_chunk)
@@ -692,7 +834,7 @@ class OverlayWindow(QWidget):
             tab.history = tab.history[-10:]
         if tab is self._current_tab():
             self._render_markdown(final_text)
-            self._set_status(f"{tab.title} ({len(tab.history)} turns)  •  Copy 1 / Copy 2")
+            self._set_status(f"{tab.title} ({len(tab.history)} turns)  •  Copy 1 / Copy 2 / 🎫 Jira")
 
     def _show_error(self, message: str) -> None:
         self._set_status("Error")
@@ -724,99 +866,129 @@ class OverlayWindow(QWidget):
         self.setStyleSheet(
             """
             QFrame#mainCard {
-                background-color: rgba(16, 19, 26, 242);
-                border: 1px solid rgba(255, 255, 255, 0.14);
-                border-radius: 12px;
+                background-color: rgba(11, 17, 32, 246);
+                border: 1px solid rgba(56, 189, 248, 0.28);
+                border-radius: 13px;
             }
             QFrame#headerBar {
-                background-color: rgba(24, 29, 39, 245);
-                border-top-left-radius: 11px;
-                border-top-right-radius: 11px;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(17, 24, 39, 250);
+                border-top-left-radius: 12px;
+                border-top-right-radius: 12px;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+            }
+            QLabel#brandLogo {
+                background-color: #0284c7;
+                color: #ffffff;
+                border-radius: 7px;
+                font-size: 13px;
+                font-weight: 900;
+            }
+            QFrame#actionBar {
+                background-color: rgba(15, 23, 42, 245);
+                border-bottom: 1px solid rgba(148, 163, 184, 0.14);
             }
             QFrame#tabStrip {
-                background-color: rgba(18, 22, 30, 240);
-                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                background-color: rgba(13, 19, 34, 240);
+                border-bottom: 1px solid rgba(148, 163, 184, 0.12);
             }
             QTabBar#chatTabs::tab {
-                background-color: #161b22;
-                color: #8b949e;
-                border: 1px solid #30363d;
-                border-radius: 5px;
-                padding: 2px 8px;
+                background-color: #111827;
+                color: #94a3b8;
+                border: 1px solid rgba(148, 163, 184, 0.2);
+                border-radius: 6px;
+                padding: 3px 9px;
                 margin-right: 4px;
                 font-size: 11px;
                 font-weight: 600;
             }
             QTabBar#chatTabs::tab:selected {
-                background-color: #1f6feb;
-                border-color: #388bfd;
-                color: #ffffff;
+                background-color: rgba(56, 189, 248, 0.18);
+                border-color: #38bdf8;
+                color: #38bdf8;
             }
             QLabel#statusStrip {
-                background-color: rgba(22, 27, 34, 180);
-                color: #8b949e;
+                background-color: rgba(17, 24, 39, 210);
+                color: #94a3b8;
                 font-size: 11px;
                 padding: 4px 12px;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+                border-bottom: 1px solid rgba(148, 163, 184, 0.1);
             }
             QTextBrowser#outputView {
                 background-color: transparent;
                 border: none;
-                padding: 8px 12px;
+                padding: 9px 13px;
             }
             QFrame#footerBar {
-                background-color: rgba(20, 24, 32, 235);
-                border-bottom-left-radius: 11px;
-                border-bottom-right-radius: 11px;
-                border-top: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(17, 24, 39, 248);
+                border-bottom-left-radius: 12px;
+                border-bottom-right-radius: 12px;
+                border-top: 1px solid rgba(148, 163, 184, 0.16);
             }
             QPushButton {
-                background-color: #21262d;
-                color: #e6edf3;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 4px 8px;
+                background-color: #1e293b;
+                color: #f1f5f9;
+                border: 1px solid rgba(148, 163, 184, 0.24);
+                border-radius: 7px;
+                padding: 4px 9px;
                 font-size: 11.5px;
-                font-weight: 500;
-            }
-            QPushButton:hover {
-                background-color: #30363d;
-                border-color: #484f58;
-            }
-            QPushButton#accentBtn {
-                background-color: #1f6feb;
-                border-color: #388bfd;
-                color: #ffffff;
-                padding: 5px 12px;
                 font-weight: 600;
             }
+            QPushButton:hover {
+                border-color: #38bdf8;
+                color: #38bdf8;
+                background-color: #243247;
+            }
+            QPushButton#pillBtn {
+                background-color: rgba(56, 189, 248, 0.12);
+                border-color: rgba(56, 189, 248, 0.35);
+                color: #38bdf8;
+                font-size: 11px;
+                padding: 3px 8px;
+            }
+            QPushButton#accentBtn {
+                background-color: #0284c7;
+                border-color: #38bdf8;
+                color: #ffffff;
+                padding: 5px 11px;
+                font-weight: 700;
+            }
             QPushButton#accentBtn:hover {
-                background-color: #388bfd;
+                background-color: #0ea5e9;
+                color: #ffffff;
+            }
+            QPushButton#successBtn {
+                background-color: rgba(16, 185, 129, 0.16);
+                border-color: rgba(52, 211, 153, 0.48);
+                color: #34d399;
+                font-weight: 700;
+            }
+            QPushButton#successBtn:hover {
+                background-color: #10b981;
+                color: #052e16;
             }
             QPushButton#closeBtn:hover {
-                background-color: #da3633;
-                border-color: #f85149;
+                background-color: #e11d48;
+                border-color: #fb7185;
                 color: #ffffff;
             }
             QLineEdit {
-                background-color: #0d1117;
-                color: #e6edf3;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 5px 9px;
-                font-size: 12.5px;
+                background-color: #080d18;
+                color: #f1f5f9;
+                border: 1px solid rgba(148, 163, 184, 0.26);
+                border-radius: 7px;
+                padding: 6px 9px;
+                font-size: 12px;
             }
             QLineEdit:focus {
-                border-color: #58a6ff;
+                border-color: #38bdf8;
             }
             QSlider::groove:horizontal {
                 height: 4px;
-                background: #30363d;
+                background: #1e293b;
                 border-radius: 2px;
             }
             QSlider::handle:horizontal {
-                background: #58a6ff;
+                background: #38bdf8;
                 width: 12px;
                 margin: -4px 0;
                 border-radius: 6px;

@@ -23,6 +23,7 @@ class GeminiWorker(QThread):
         user_prompt: str = "",
         previous_answer: str = "",
         chat_history: list[tuple[str, str]] | None = None,
+        reply_lang: str = "auto",
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -33,6 +34,7 @@ class GeminiWorker(QThread):
         self._user_prompt = user_prompt
         self._previous_answer = previous_answer
         self._chat_history = list(chat_history or [])
+        self._reply_lang = reply_lang or "auto"
 
     def run(self) -> None:
         if not self._api_key.strip():
@@ -62,31 +64,39 @@ class GeminiWorker(QThread):
                     types.Part.from_bytes(data=self._image_bytes, mime_type="image/png")
                 )
 
+            lang_instruction = (
+                "Write Option 1 and Option 2 customer replies in natural, polite Support Ukrainian."
+                if self._reply_lang == "uk"
+                else "Write Option 1 and Option 2 customer replies in natural, polite Support English."
+                if self._reply_lang == "en"
+                else "Write Option 1 and Option 2 customer replies in the SAME language as the customer's message."
+            )
+
             if self._user_prompt.strip():
                 if self._chat_history:
                     prompt_text = (
                         f"New message / agent update in this same chat:\n{self._user_prompt.strip()}\n\n"
                         "This is a continuation of an ongoing live chat: DO NOT start with 'Hello!' or greet again. "
-                        "Continue handling this customer seamlessly without repeating verbatim what was already explained."
+                        f"Continue handling this customer seamlessly without repeating verbatim what was already explained. {lang_instruction}"
                     )
                 elif self._previous_answer.strip() and not self._image_bytes:
                     prompt_text = (
                         f"Previous answer context:\n{self._previous_answer}\n\n"
-                        f"Follow-up request: {self._user_prompt.strip()}"
+                        f"Follow-up request: {self._user_prompt.strip()}\n{lang_instruction}"
                     )
                 else:
-                    prompt_text = self._user_prompt.strip()
+                    prompt_text = f"{self._user_prompt.strip()}\n\n{lang_instruction}"
             else:
                 if self._chat_history:
                     prompt_text = (
                         "Read the new customer message / objection shown in this screenshot. "
                         "This is a continuation of an ongoing live chat: DO NOT start with 'Hello!' or greet again. "
-                        "Hold firm on verified knowledge-base rules and answer every point concisely."
+                        f"Hold firm on verified knowledge-base rules and answer every point concisely. {lang_instruction}"
                     )
                 else:
                     prompt_text = (
                         "Read the customer message or question visible on this screenshot "
-                        "and provide the L1 Support action checklist (UA) and 2 ready-to-send Support English replies."
+                        f"and provide the L1 Support action checklist and 2 ready-to-send replies. {lang_instruction}"
                     )
 
             contents.append(prompt_text)
