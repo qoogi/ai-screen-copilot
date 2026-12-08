@@ -1,5 +1,7 @@
 # AI Screen Copilot (Gemini 3 / 4 Vision + Live Cockpit Tandem)
 
+> 🌐 **Language:** **English** | [🇺🇦 Українська](README.uk.md)
+
 A lightweight Windows desktop AI support HUD built with **Python**, **PyQt6**, and the **Google Gemini API (`google-genai`)**. Designed to work standalone or in **live tandem** with [ai-support-copilot-toolkit](https://github.com/qoogi/ai-support-copilot-toolkit) — pulling your latest SOP Knowledge Base automatically and pushing escalations straight into the Cockpit's **Jira Ticket Builder** in 1 click.
 
 ## Key Features
