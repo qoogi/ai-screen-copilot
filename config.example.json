@@ -1,0 +1,15 @@
+{
+  "api_key": "",
+  "model": "gemini-3.5-flash-lite",
+  "opacity": 0.92,
+  "font_size": 11,
+  "stealth_enabled": true,
+  "kb_mode": false,
+  "kb_prompt_path": "",
+  "mask_pii_enabled": true,
+  "disable_ctrl_tap_in_kb": true,
+  "window_x": 80,
+  "window_y": 80,
+  "window_width": 420,
+  "window_height": 480
+}
